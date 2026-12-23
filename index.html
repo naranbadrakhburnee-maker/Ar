@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Гэрлийн тулаан</title>
+<style>
+html,body{height:100%;margin:0;overflow:hidden;background:#081226;color:#eaf4ff;font-family:system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#aim{position:fixed;top:50%;left:50%;width:54px;height:54px;margin:-30px;border:3px solid #fff;border-radius:50%}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:#081226cc;font-weight:700}
+#note{position:fixed;left:16px;right:16px;bottom:130px;text-align:center;font-weight:700;text-shadow:0 1px 4px #000}
+#fire{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 24px);left:50%;margin-left:-44px;width:88px;height:88px;border-radius:50%}
+#menu{position:fixed;inset:0;overflow:auto;background:#081226f2;display:flex;flex-direction:column;align-items:center;gap:14px;padding:32px 24px;text-align:center}
+[hidden]{display:none!important}
+button,input{font:700 1.05rem system-ui,sans-serif;border:0;border-radius:999px;padding:14px 24px}
+button{background:#38e8ff;color:#081226}
+input{width:8em;text-align:center}
+#colors{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#colors button{opacity:.4}
+#colors button.on{opacity:1;outline:3px solid #fff}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div id="aim"></div>
+<div id="hud"><span id="hp">Амь 10</span><span id="foe">Найз 10</span></div>
+<div id="note"></div>
+<button id="fire">БУУД</button>
+<div id="menu">
+<h2>Гэрлийн тулаан</h2>
+<div>1. Өөрийн өнгөө сонго (хоёулаа өөр)</div>
+<div id="colors"></div>
+<div>2. Нэг нь өрөө нээнэ, нөгөө нь кодоор орно</div>
+<button id="host">Өрөө нээх</button>
+<input id="code" inputmode="numeric" maxlength="4" placeholder="Код">
+<button id="join">Орох</button>
+<button id="again" hidden>Дахин тоглох</button>
+<div id="msg" role="status"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const C={red:['Улаан','#ff5a5a'],yellow:['Шар','#ffd54a'],green:['Ногоон','#4be38a'],blue:['Цэнхэр','#5aa2ff']};
+const PRE='gerliin-tulaan-';
+let me='red',them=null,peer=null,conn=null,my=10,other=10,playing=false,cool=0;
+const say=t=>$('msg').textContent=t;
+for(const k in C){const b=document.createElement('button');b.textContent=C[k][0];b.style.background=C[k][1];
+b.onclick=()=>{me=k;for(const x of $('colors').children)x.classList.toggle('on',x===b);if(conn&&conn.open)conn.send({color:me})};$('colors').append(b)}
+$('colors').firstChild.classList.add('on');
+function hud(){$('hp').textContent='Амь '+my;$('foe').textContent='Найз '+other}
+async function camera(){if($('v').srcObject)return true;
+try{$('v').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});await $('v').play();return true}
+catch(e){say('Камер нээгдсэнгүй. Камерын зөвшөөрлөө шалгана уу.');return false}}
+function begin(){my=other=10;playing=true;$('menu').hidden=true;$('again').hidden=true;$('note').textContent='';hud()}
+function end(text){playing=false;say(text);$('again').hidden=false;$('menu').hidden=false}
+function wire(c){conn=c;
+c.on('open',()=>{c.send({color:me});begin()});
+c.on('data',d=>{if(d.color){them=d.color;if(them===me)$('note').textContent='Өнгө давхцсан байна! Хуудсаа шинэчилж өөр өнгө сонго.'}
+if(d.hit&&playing){my--;hud();if(navigator.vibrate)navigator.vibrate(200);if(my<=0)end('Чи хожигдлоо!')}
+if(d.again)begin()});
+c.on('close',()=>{conn=null;end('Холболт тасарлаа. Хуудсаа шинэчилнэ үү.');$('again').hidden=true})}
+function fail(e){say(e.type==='peer-unavailable'?'Ийм кодтой өрөө алга.':'Холбогдож чадсангүй ('+e.type+'). Хуудсаа шинэчлээд дахин оролдоно уу.')}
+$('host').onclick=async()=>{if(!await camera())return;if(peer)peer.destroy();
+const code=String(Math.floor(1000+Math.random()*9000));say('Холбогдож байна...');
+peer=new Peer(PRE+code);peer.on('open',()=>say('Өрөөний код: '+code+'. Найздаа хэлээд хүлээ.'));
+peer.on('connection',c=>{if(conn)c.close();else wire(c)});peer.on('error',fail)};
+$('join').onclick=async()=>{const code=$('code').value.trim();if(code.length!==4)return say('4 оронтой код оруулна уу.');
+if(!await camera())return;if(peer)peer.destroy();say('Холбогдож байна...');
+peer=new Peer();peer.on('error',fail);peer.on('open',()=>wire(peer.connect(PRE+code,{reliable:true})))};
+$('again').onclick=()=>{if(conn&&conn.open){conn.send({again:1});begin()}};
+const cv=document.createElement('canvas');cv.width=cv.height=24;const cx=cv.getContext('2d',{willReadFrequently:true});
+function aimed(color){const v=$('v');if(!v.videoWidth)return false;const s=Math.min(v.videoWidth,v.videoHeight)*.12;
+cx.drawImage(v,(v.videoWidth-s)/2,(v.videoHeight-s)/2,s,s,0,0,24,24);const d=cx.getImageData(0,0,24,24).data;let n=0;
+for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2],max=Math.max(r,g,b),df=max-Math.min(r,g,b);if(max<80||df/max<.5)continue;
+let h=max===r?((g-b)/df+6)%6:max===g?(b-r)/df+2:(r-g)/df+4;h*=60;
+if({red:h<14||h>340,yellow:h>40&&h<68,green:h>85&&h<170,blue:h>190&&h<250}[color])n++}
+return n>100}
+$('fire').onclick=()=>{if(!playing||Date.now()<cool)return;cool=Date.now()+700;
+const hit=them&&them!==me&&aimed(them);$('note').textContent=hit?'Онолоо!':'Алдлаа';
+if(hit){conn.send({hit:1});other--;hud();if(other<=0)end('Чи хожлоо!')}};
+</script>
+</body>
+</html>
